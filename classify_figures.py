@@ -63,7 +63,7 @@ def _git_sha() -> str:
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"],
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd=Path(__file__).parent,
         ).decode().strip()
     except Exception:
         return "nogit"
@@ -119,8 +119,12 @@ def _figure_context(entry: dict) -> str:
         lines.append(f"Text before figure: {entry['text_before']}")
     if entry.get("text_after"):
         lines.append(f"Text after figure: {entry['text_after']}")
-    if entry.get("classification"):
-        lines.append(f"Docling's own layout classifier guessed: {entry['classification']}")
+    # Docling's own guess is deliberately NOT passed to the model. On lithic
+    # papers its taxonomy files artefact plates under `icon` and `logo` —
+    # Araho's "Nearly complete example of a Type 1 stemmed tool" comes back as
+    # `icon`, Broich's "Selected artifacts from the Late Early Neolithic" as
+    # `logo` — so including it anchors the vision model toward a wrong label on
+    # precisely the class this stage exists to find.
     return "\n".join(lines)
 
 
@@ -151,6 +155,7 @@ def _classify_one_figure(
         timeout=ollama_cfg["timeout"],
         label=label,
         num_ctx=ollama_cfg.get("num_ctx"),
+        think=ollama_cfg.get("think"),
     )
 
     if not isinstance(result, dict):
@@ -191,6 +196,7 @@ def main():
     temperature    = cfg.get("temperature", 0.1)
     timeout        = cfg.get("timeout_seconds", 600)
     num_ctx        = cfg.get("num_ctx", 8192)
+    think          = cfg.get("think")   # None = leave to Ollama (see lib/ollama_client._set_think)
     figure_classes = cfg["figure_classes"]
 
     seg_types_dir = Path("segment_types")
@@ -235,6 +241,7 @@ def main():
         "temperature":     temperature,
         "timeout":         timeout,
         "num_ctx":         num_ctx,
+        "think":           think,
     }
 
     run_started = datetime.now(timezone.utc)
