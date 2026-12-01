@@ -254,24 +254,6 @@ Once section page maps and a trinomial list are in hand, pass 2 identifies which
 
 ---
 
-<<<<<<< HEAD
-## Lithic assemblage/layer cluster tagging (pilot)
-
-**Status: pilot (`pilot_cluster_tagging.py`), not yet run-metadata-compliant or corpus-scale.** A different segmentation problem from reports/trinomials above: a single lithic journal article often describes material from more than one assemblage/layer context — a table comparing MSA/LSA/Robberg columns, or a paper defining both individual excavation layers and a coarser industry-level grouping. Before any codebook-driven coding can happen per context, the paper's own text needs to be identified into contexts and tagged — this is the same "segment before you extract" principle as reports above, applied at the assemblage level instead of the trinomial level. Downstream: `interpreting_archaeology_figures` needs the same `cluster_id`s to tag figures, so text-tagging and figure-tagging can eventually be joined on cluster.
-
-Three LLM passes, deliberately kept separate rather than one combined call — a single whole-document pass (identify clusters + tag every block in one call) was tried first and abandoned: it either exceeded a 32K-context model's window entirely, or ran so slowly on a bigger-context model (`gemma3:27b`, see below) that it didn't finish inside a 30-minute timeout. Splitting the work fixed both problems:
-
-1. **Pass 0** (`report_pass0_lithic_journal_sections.txt`) — heading-list-only classification into IMRaD-style categories (front_matter/abstract/background excluded; site_context/methods/results/discussion/conclusions kept). Same shape as `report_pass0_sections.txt` above but written for journal-article structure, not CRM report structure — the two are not interchangeable (the CRM prompt is hardcoded to Kisatchie/NRHP framing). Cheap: tiny context regardless of document length.
-2. **Stage 1** (`report_pass1_clusters.txt`) — identifies the paper's distinct assemblage/layer clusters (the authors' own groupings, not invented ones) from a small *targeted* context: every heading, the site/stratigraphy section alone (where layers are usually first defined), and every unique table column-header row in the paper (cluster names are very often literally a summary table's columns). Deliberately excludes full Results/Discussion prose — the cluster names don't need it, and including it is what made the combined pass too large.
-3. **Stage 2** (`report_pass2_block_tags.txt`) — tags every text block (paragraph/heading/table-row, split by `lib/block_parser.py`) with which already-identified cluster(s) it discusses. Multi-label, not a hard partition — a comparison table row or a comparative sentence ("cores were common in the MSA but rare in the LSA") gets tagged with every cluster it actually discusses, not forced into one. Chunked by page range (`chunk_blocks_by_page`) so it fits a 32K-context model; the fixed cluster list from stage 1 is given to every chunk so tags stay consistent across chunks without needing a merge-reconciliation step.
-
-`lib/block_parser.py` splits a page's `md_text` (not the flattened `text_docling.txt`/`full_text` — markdown table structure is load-bearing here) into addressable blocks: paragraphs, headings, and *individual table rows* (with the header row's column labels carried inline for context) rather than one block per table. This is what lets stage 2 tag a single comparison-table row with multiple clusters.
-
-**Model choice, verified empirically on this repo's Lenovo laptop (6GB VRAM, 64GB RAM) against the Shipton et al. (2021) Panga ya Saidi paper:** `qwen2.5:32b`'s native context window is only **32K tokens** — surprisingly small for its parameter count, and the actual reason the combined single-pass design didn't fit. `gemma3:27b` supports 131K context and comfortably fit the same document, but measured dramatically slower per-token on this hardware — `qwen2.5:32b` finished pass 0 (1880 prompt + 298 completion tokens) in under a minute; `gemma3:27b` didn't finish a ~37K-token stage-2 call inside a 30-minute timeout on the same machine. Don't assume bigger context or bigger parameter count means faster, or that they move together — check both empirically per machine before picking a model for a new stage. `qwen2.5vl:72b` and `llama3.3:70b` also support ~128-131K context but are unverified for speed on this hardware.
-
-```powershell
-uv run python pilot_cluster_tagging.py --md-path "path/to/report.md"
-=======
 ## Layers, assemblages and figures in published papers (`segment_paper_units.py`)
 
 The successor to `pilot_cluster_tagging.py` below. It reads only pdf_ocr's `paper_elements.json` and writes `paper_units/1`: the paper's ROAD-aligned layers, its assemblages and the layers each spans, and a link from every figure, artefact crop and text block to the assemblages and layers it concerns.
@@ -337,7 +319,6 @@ A single `<stem>.cluster_tags.json` per document, carrying the pass-0 section ma
 
 ```bash
 uv run python pilot_cluster_tagging.py --md-path "path/to/<paper>.md"
->>>>>>> 63f69eaf8e2de108393bf6103a60cf9348db8b70
 ```
 
 ---
