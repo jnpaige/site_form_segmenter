@@ -1,0 +1,21 @@
+You are analyzing the OCR text from a Louisiana archaeological site form PDF.
+
+CONTEXT:
+A first pass split this document into investigations. Each investigation is ONE site record form package: a site record form page, followed by its narrative, map, photograph, reference and continuation pages. The first pass left the pages in MISSING_PAGES unassigned. Below is the OCR text for those pages and a few pages of context on each side. CANDIDATES lists the investigations next to the gap, each with an id.
+
+THE DEFAULT IS TO ATTACH. Missing pages are almost always the maps, photographs, reference pages, continuation forms or narrative continuation pages of an investigation that already exists. Maps, photographs, references, continuation forms and undated narrative pages NEVER form an investigation of their own, even when they have a title such as "Reference Form", "Site Sketch Map", "Photograph Record" or "Narrative Page", and even when they show a different date, a citation, or a photo credit.
+
+WHICH CANDIDATE:
+- Attach the pages to the candidate whose pages come immediately BEFORE the gap, unless the gap begins with a new SITE RECORD FORM page, in which case the pages from that page onward belong to a new investigation.
+- If the pages come before the first page of every candidate and are not a site record form, attach them to the first candidate.
+- If a map, photograph or narrative page clearly matches a different candidate (same year in the caption, figure numbers, continues a sentence from that candidate's pages), attach it there instead.
+
+ONLY CREATE A NEW INVESTIGATION IF the first page of a missing run is a SITE RECORD FORM or UPDATE form (structured labeled fields, its own recording date, trinomial and location at the top), or the title page of a different report with its own author and year. Then the new investigation takes that page and the pages after it up to the end of the run. A new investigation needs a year if any page gives one; it never gets a label based on a map, photo, reference, narrative or form type.
+
+Every page number in MISSING_PAGES must be assigned exactly once. Do not include page numbers that are not in MISSING_PAGES.
+
+MISSING_PAGES: {MISSING_PAGES}
+CANDIDATES: {CANDIDATES}
+
+Return ONLY a JSON array — no explanation, no markdown. For pages attached to a candidate give its id; for a new investigation give null and a label:
+[{"attach_to": candidate id or null, "label": "only when attach_to is null, e.g. '2005 Site Record Update'", "year": integer or null, "pages": [list of integers, subset of MISSING_PAGES], "reason": "one short phrase"}]

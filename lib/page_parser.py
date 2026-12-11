@@ -29,11 +29,21 @@ def parse_pages(txt_path: Path) -> dict[int, str]:
     return pages
 
 
-def build_page_preview(pages: dict[int, str], max_chars: int = 500) -> str:
-    """Build a truncated multi-page view for the segmentation prompt."""
+def build_page_preview(pages: dict[int, str], max_chars: int = 500,
+                       empty_marker_chars: int = 0) -> str:
+    """Build a truncated multi-page view for the segmentation prompt.
+
+    empty_marker_chars > 0 (prompt_set v2): a page with fewer than that many
+    characters gets a "[NO OCR TEXT]" line, so maps and photographs are visible
+    to the model as pages instead of vanishing as blank text.
+    """
     parts = []
     for page_num in sorted(pages):
         content = pages[page_num]
+        if empty_marker_chars and len(content.strip()) < empty_marker_chars:
+            body = f"{content}\n[NO OCR TEXT]" if content else "[NO OCR TEXT]"
+            parts.append(f"=== Page {page_num} ===\n{body}")
+            continue
         preview = content[:max_chars]
         if len(content) > max_chars:
             preview += "\n[... truncated]"

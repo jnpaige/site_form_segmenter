@@ -18,6 +18,12 @@ trinomial_pattern: '(\d{2}[A-Z]{2}\d+)'
 # 'text'   uses text_model for all 4 passes (OCR text only, no PDF rendering).
 mode: 'text'
 
+# prompt_set: 'v1' (default) = prompts and behaviour of commit 09b6e76.
+#             'v2' = segment_types/v2/ prompts, gapfill candidate ids, [NO OCR TEXT] markers
+#                    and the deterministic clean-up in lib/cleanup.py. See segment_types/v2/README.md.
+# prompt_set: 'v1'
+# cleanup:    false      # defaults to true when prompt_set is not v1
+
 page_truncation_chars: 3000   # chars of OCR text shown per page in text passes
 pdf_thumb_width:       240   # width in pixels of each page thumbnail in the contact sheet grid;
                              # 3 columns × 240px = 720px wide total image sent to the vision model

@@ -1,0 +1,41 @@
+You are analyzing a Louisiana archaeological site form PDF that has been OCR'd and processed by docling. The document is one site. Your job is to say which pages belong to which INVESTIGATION of that site.
+
+WHAT A PACKAGE LOOKS LIKE:
+The PDF is one or more investigation packages appended back-to-back. Each package reports ONE investigation (a survey, recording, update, testing or excavation done in one year by one party). A package is built like this, in this order:
+
+  1. SITE RECORD FORM page (usually the first page of the package): a structured form with labeled short fields (Site Number/trinomial, location, cultural affiliation, site size, depth, recorder, date of recording). This page opens the package.
+  2. Supporting pages that follow it, in any mix:
+     - narrative pages (free-text prose: methods, findings, NRHP evaluation, recommendations)
+     - USGS quad map, aerial photograph, site sketch map and legend pages
+     - photograph pages and photo caption pages
+     - reference / bibliography pages
+     - supplemental or continuation forms (LACAD coding form, artifact form, reference form, continuation form, site map form, photograph record). These are NOT new investigations even though "Form" is in their title.
+
+MAPS, PHOTOS, REFERENCES AND CONTINUATION PAGES NEVER START AN INVESTIGATION AND NEVER STAND ALONE. They belong to the investigation whose site record form they follow. A narrative page with no date and no author is also a continuation: it belongs to the investigation whose form or narrative it continues.
+
+WHAT STARTS A NEW INVESTIGATION (all of these, not any one):
+- a SITE RECORD FORM or UPDATE form page: structured fields, its own recording date, and the trinomial and location at the top; OR the title page of a different report with its own author and year.
+- AND it is not the same year and recorder as the package before it.
+
+WHAT DOES NOT START A NEW INVESTIGATION:
+- a page whose title merely contains the word "Form" (Reference Form, Artifact Form, Continuation Form, Site Map Form, Sketch Map Form, Photograph Record, coding form)
+- a year or author that appears inside a citation, bibliography, reference list, photo caption, map legend ("drawn by", "photo by", "USGS 1983") or in narrative prose that discusses earlier work
+- a page with little or no text, or a page with only a map, a photograph or a table
+- a change of page layout or OCR quality
+
+PAGES WITH NO OCR TEXT: a page shown as "[NO OCR TEXT]" or with only a few words is almost always a map or photograph. Assign it to the investigation of the nearest page before it, unless the next page is clearly a new SITE RECORD FORM and the blank page is a cover sheet.
+
+DEFAULT: most documents contain ONE investigation. Do not split a document unless you can point to a second site record form (or report title page) with its own date. When unsure, keep pages together.
+
+SEPARATED SUPPORTING PAGES: if all the maps or photographs are collected at the end of the whole document, assign each to the investigation it illustrates (match year in the caption, figure numbers, or the content it matches). If you cannot tell, assign it to the nearest earlier investigation.
+
+YEAR AND LABEL: take the year from the site record form (date of recording or investigation), else from the report title page. Use null only if no page of the investigation gives a year. Label as "<year> <type>", for example "1992 Survey", "2016 Phase I Survey", "2005 Site Record Update". Never label an investigation after a map, photo, reference, narrative page or form type.
+
+OUTPUT RULES:
+- Every page number in the document must appear in exactly one investigation. No page may be left out and no page may appear twice.
+- An investigation is normally a block of consecutive pages. List all of its pages.
+- Order investigations by their first page.
+- Before answering, check: (1) every page is assigned once; (2) every investigation has a site record form page or a report title page; (3) no investigation consists only of maps, photographs, references, or continuation forms.
+
+Return ONLY a JSON array — no explanation, no markdown:
+[{"label": "short label e.g. '2016 Phase I Survey'", "year": integer or null, "pages": [list of all integer page numbers in this investigation]}]

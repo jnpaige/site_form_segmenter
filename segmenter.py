@@ -58,6 +58,8 @@ from pdf_renderer  import render_pages_to_contact_sheet
 from ollama_client import extract_json, extract_json_vision, get_stats
 from reporter      import append_segments_csv, append_segmentation_map
 from inventory     import write_inventory_csv
+from cleanup       import (resolve_overlaps, merge_formless, preceding_investigation,
+                           starts_with_site_record)
 
 
 def _check_pymupdf() -> bool:
@@ -223,6 +225,13 @@ def main():
 
     seg_types_dir = Path("segment_types")
 
+    # prompt_set: 'v1' = the prompts and behaviour of 09b6e76 (default; keeps old
+    # runs reproducible). 'v2' = segment_types/v2/ prompts for pass 1 and gapfill,
+    # candidate ids in gapfill, "[NO OCR TEXT]" page markers, and the deterministic
+    # clean-up in lib/cleanup.py. `cleanup` can be set on its own to override.
+    prompt_set = cfg.get("prompt_set", "v1")
+    cleanup    = bool(cfg.get("cleanup", prompt_set != "v1"))
+
     runs_root = Path(cfg.get("output_dir", "runs"))
     run_dir = _make_run_dir(runs_root)
     config_path = Path(args.config)
@@ -260,7 +269,8 @@ def main():
     else:
         print(f"Model   : {text_model}")
 
-    _save_prompt_snapshot(run_dir, mode, seg_types_dir)
+    _save_prompt_snapshot(run_dir, mode, seg_types_dir, prompt_set)
+    print(f"Prompts : {prompt_set}   cleanup: {cleanup}")
 
     ollama_cfg = {
         "text_model":    text_model,
@@ -270,6 +280,8 @@ def main():
         "timeout":       timeout,
         "num_ctx_min":   num_ctx_min,
         "num_ctx_max":   num_ctx_max,
+        "prompt_set":    prompt_set,
+        "cleanup":       cleanup,
     }
 
     run_started = datetime.now(timezone.utc)
@@ -370,10 +382,9 @@ def main():
             "file_name":           seg_file.name,
             "file_path":           str(seg_file),
             "source_input":        txt_path.name,
-            "prompt_file":         str(seg_types_dir / (
+            "prompt_file":         str(_prompt_path(seg_types_dir, prompt_set,
                                        "site_form_pass1_vision.txt" if effective_mode == "vision"
-                                       else "site_form_pass1_boundaries.txt"
-                                   )),
+                                       else "site_form_pass1_boundaries.txt")),
             "prompt_snapshot_key": prompt_snapshot_key,
             "temperature":         temperature,
             "num_ctx":             f"adaptive({num_ctx_min}-{num_ctx_max})",
@@ -445,7 +456,10 @@ def _segment_site_form(
     num_ctx_min  = ollama_cfg.get("num_ctx_min", 8192)
     num_ctx_max  = ollama_cfg.get("num_ctx_max", 32768)
     page_trunc   = _adaptive_page_trunc(len(pages), page_trunc, num_ctx_max)
-    full_preview = build_page_preview(pages, max_chars=page_trunc)
+    prompt_set   = ollama_cfg.get("prompt_set", "v1")
+    cleanup      = ollama_cfg.get("cleanup", False)
+    marker       = 40 if prompt_set != "v1" else 0
+    full_preview = build_page_preview(pages, max_chars=page_trunc, empty_marker_chars=marker)
     page_nums    = sorted(pages.keys())
 
     # --- Pass 1: investigation boundaries ---
@@ -466,7 +480,7 @@ def _segment_site_form(
             label=f"seg-p1-vision:{trinomial}",
         )
     else:
-        p1_prompt = (seg_types_dir / "site_form_pass1_boundaries.txt").read_text(encoding="utf-8").strip()
+        p1_prompt = _prompt_path(seg_types_dir, prompt_set, "site_form_pass1_boundaries.txt").read_text(encoding="utf-8").strip()
         p1_system = p1_prompt + "\n\nReturn ONLY a JSON array. No other text."
         p1_user   = f"DOCUMENT: {trinomial}\n\n{full_preview}"
         investigations = extract_json(
@@ -485,6 +499,9 @@ def _segment_site_form(
     investigations = _fill_coverage_gaps(
         trinomial, investigations, pages, ollama_cfg, seg_types_dir, page_trunc,
     )
+    if cleanup:
+        for n in resolve_overlaps(investigations):
+            print(f"    [cleanup] {trinomial}: {n}")
 
     segments = []
     for inv in investigations:
@@ -495,12 +512,12 @@ def _segment_site_form(
             continue
 
         inv_preview = build_page_preview(
-            {p: pages[p] for p in inv_pages}, max_chars=page_trunc
+            {p: pages[p] for p in inv_pages}, max_chars=page_trunc, empty_marker_chars=marker
         )
         inv_context = f"INVESTIGATION: {label}\nPAGES: {inv_pages}\n\n{inv_preview}"
 
         # --- Pass 2: site record form page ---
-        p2_prompt = (seg_types_dir / "site_form_pass2_form_page.txt").read_text(encoding="utf-8").strip()
+        p2_prompt = _prompt_path(seg_types_dir, prompt_set, "site_form_pass2_form_page.txt").read_text(encoding="utf-8").strip()
         p2_system = p2_prompt + "\n\nReturn ONLY a JSON object. No other text."
         r2 = extract_json(
             system_prompt=p2_system,
@@ -513,7 +530,7 @@ def _segment_site_form(
         form_pages = _page_list(r2, "form_pages", inv_pages)
 
         # --- Pass 3: narrative pages ---
-        p3_template = (seg_types_dir / "site_form_pass3_narrative.txt").read_text(encoding="utf-8")
+        p3_template = _prompt_path(seg_types_dir, prompt_set, "site_form_pass3_narrative.txt").read_text(encoding="utf-8")
         p3_system   = (p3_template.replace("{form_pages}", str(form_pages)).strip()
                         + "\n\nReturn ONLY a JSON object. No other text.")
         r3 = extract_json(
@@ -527,7 +544,7 @@ def _segment_site_form(
         narrative_pages = _page_list(r3, "narrative_pages", inv_pages)
 
         # --- Pass 4: NRHP eligibility pages ---
-        p4_prompt = (seg_types_dir / "site_form_pass4_nrhp.txt").read_text(encoding="utf-8").strip()
+        p4_prompt = _prompt_path(seg_types_dir, prompt_set, "site_form_pass4_nrhp.txt").read_text(encoding="utf-8").strip()
         p4_system = p4_prompt + "\n\nReturn ONLY a JSON object. No other text."
         r4 = extract_json(
             system_prompt=p4_system,
@@ -548,7 +565,21 @@ def _segment_site_form(
             "nrhp_pages":      nrhp_pages,
         })
 
+    if cleanup:
+        for n in merge_formless(segments):
+            print(f"    [cleanup] {trinomial}: {n}")
+
     return segments
+
+
+def _prompt_path(seg_types_dir: Path, prompt_set: str, name: str) -> Path:
+    """segment_types/<prompt_set>/<name> if it exists, else segment_types/<name>.
+    prompt_set 'v1' always means the base directory."""
+    if prompt_set and prompt_set != "v1":
+        p = seg_types_dir / prompt_set / name
+        if p.exists():
+            return p
+    return seg_types_dir / name
 
 
 def _estimate_num_ctx(
@@ -622,6 +653,10 @@ def _fill_coverage_gaps(
     distance, so coverage is guaranteed.
     """
     all_pages = set(pages.keys())
+    v2        = ollama_cfg.get("prompt_set", "v1") != "v1"
+    cleanup   = ollama_cfg.get("cleanup", False)
+    prompt_set = ollama_cfg.get("prompt_set", "v1")
+    marker    = 40 if v2 else 0
 
     for inv in investigations:
         inv["pages"] = sorted(int(p) for p in inv.get("pages", []) if int(p) in all_pages)
@@ -629,6 +664,8 @@ def _fill_coverage_gaps(
     assigned = {p for inv in investigations for p in inv["pages"]}
     missing  = sorted(all_pages - assigned)
     if not missing:
+        if cleanup:   # v1 returns here unsorted, leaving seg order = model order
+            investigations.sort(key=lambda inv: min(inv["pages"]) if inv["pages"] else 0)
         return investigations
 
     text_model  = ollama_cfg["text_model"]
@@ -638,7 +675,7 @@ def _fill_coverage_gaps(
     num_ctx_min = ollama_cfg.get("num_ctx_min", 8192)
     num_ctx_max = ollama_cfg.get("num_ctx_max", 32768)
 
-    gapfill_file = seg_types_dir / "site_form_pass1_gapfill.txt"
+    gapfill_file = _prompt_path(seg_types_dir, prompt_set, "site_form_pass1_gapfill.txt")
     if not gapfill_file.exists():
         gapfill_template = None
     else:
@@ -654,13 +691,21 @@ def _fill_coverage_gaps(
         hi = min(hi_bound, run[-1] + pad)
         window_pages = [p for p in range(lo, hi + 1) if p in all_pages]
 
-        candidates = [
-            {"label": inv["label"], "year": inv.get("year")}
-            for inv in investigations
-            if inv["pages"] and set(inv["pages"]) & set(window_pages)
-        ]
+        if v2:   # ids let the model attach pages without reproducing a label string
+            candidates = [
+                {"id": k, "label": inv["label"], "year": inv.get("year")}
+                for k, inv in enumerate(investigations)
+                if inv["pages"] and set(inv["pages"]) & set(window_pages)
+            ]
+        else:
+            candidates = [
+                {"label": inv["label"], "year": inv.get("year")}
+                for inv in investigations
+                if inv["pages"] and set(inv["pages"]) & set(window_pages)
+            ]
 
-        preview = build_page_preview({p: pages[p] for p in window_pages}, max_chars=page_trunc)
+        preview = build_page_preview({p: pages[p] for p in window_pages}, max_chars=page_trunc,
+                                     empty_marker_chars=marker)
         gf_system = (
             gapfill_template
             .replace("{MISSING_PAGES}", str(run))
@@ -687,6 +732,23 @@ def _fill_coverage_gaps(
                 continue
             label     = group.get("label")
             new_pages = sorted(int(p) for p in group.get("pages", []) if str(p).lstrip("-").isdigit() and int(p) in missing_set)
+            if v2 and new_pages:
+                # attach_to wins; a "new" group is believed only if its first page
+                # opens like a site record form, else it joins the preceding investigation.
+                aid = group.get("attach_to")
+                target = (investigations[aid] if isinstance(aid, int) and not isinstance(aid, bool)
+                          and 0 <= aid < len(investigations) else None)
+                if target is None and label:
+                    target = next((inv for inv in investigations if inv["label"] == label), None)
+                if target is None and not starts_with_site_record(pages[new_pages[0]]):
+                    target = preceding_investigation(investigations, new_pages[0])
+                    print(f"    [cleanup] {trinomial}: gapfill proposed new '{label}' for pages "
+                          f"{new_pages} without a site record header; attached to '{target['label'] if target else None}'")
+                if target is not None:
+                    target["pages"] = sorted(set(target["pages"]) | set(new_pages))
+                    continue
+                if not label:
+                    label = f"{group.get('year') or 'undated'} Investigation"
             if not label or not new_pages:
                 continue
             existing = next((inv for inv in investigations if inv["label"] == label), None)
@@ -709,7 +771,12 @@ def _fill_coverage_gaps(
             candidates = [inv for inv in investigations if inv["pages"]]
             if not candidates:
                 continue
-            nearest = min(candidates, key=lambda inv: min(abs(p - q) for q in inv["pages"]))
+            if cleanup:   # ties go to the PRECEDING investigation, not the first in list order
+                nearest = min(candidates, key=lambda inv: (
+                    min(abs(p - q) for q in inv["pages"]),
+                    0 if min(inv["pages"]) <= p else 1))
+            else:
+                nearest = min(candidates, key=lambda inv: min(abs(p - q) for q in inv["pages"]))
             nearest["pages"] = sorted(set(nearest["pages"]) | {p})
 
     investigations.sort(key=lambda inv: min(inv["pages"]) if inv["pages"] else 0)
@@ -728,7 +795,7 @@ def _page_list(result, key: str, valid_pages: list[int]) -> list[int]:
     return sorted(pages)
 
 
-def _save_prompt_snapshot(out_dir: Path, mode: str, seg_types_dir: Path) -> None:
+def _save_prompt_snapshot(out_dir: Path, mode: str, seg_types_dir: Path, prompt_set: str = "v1") -> None:
     p1_file = "site_form_pass1_vision.txt" if mode == "vision" else "site_form_pass1_boundaries.txt"
     p1_key  = "pass1_vision"               if mode == "vision" else "pass1_boundaries"
     files = [
@@ -739,9 +806,9 @@ def _save_prompt_snapshot(out_dir: Path, mode: str, seg_types_dir: Path) -> None
         ("pass4_nrhp",      "site_form_pass4_nrhp.txt"),
     ]
     prompts = {
-        name: (seg_types_dir / fname).read_text(encoding="utf-8")
+        name: _prompt_path(seg_types_dir, prompt_set, fname).read_text(encoding="utf-8")
         for name, fname in files
-        if (seg_types_dir / fname).exists()
+        if _prompt_path(seg_types_dir, prompt_set, fname).exists()
     }
     (out_dir / "prompts.yaml").write_text(
         yaml.dump({"segmentation_prompts": prompts},
