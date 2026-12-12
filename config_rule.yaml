@@ -1,0 +1,14 @@
+# ---------------------------------------------------------------------------
+# config_rule.yaml — site_form_segmenter, rule mode (the standard since 2026-12-12)
+# ---------------------------------------------------------------------------
+#   uv run python segmenter.py --config config_rule.yaml
+#   uv run python segmenter.py --config config_rule.yaml --trinomial <trinomial>
+#
+# No model. input_dir is a pdf_ocr output corpus: one folder per PDF holding text_docling.txt, ocr_docling.json
+# (page-count stamps are read by position) and the PDF (for page heights). See lib/rule_mode.py.
+# ---------------------------------------------------------------------------
+
+input_dir:         'C:\Users\jpaige\Desktop\local_repositories\KNF_site_form_raw_data\2024_forms_ocr_docling'
+output_dir:        'C:\Users\jpaige\Desktop\local_repositories\KNF_site_form_raw_data\segments_rule'
+trinomial_pattern: '(\d{2}[A-Z]{2}\d+)'
+mode: 'rule'

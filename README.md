@@ -6,6 +6,60 @@ This tool takes the output of [pdf_ocr](https://github.com/jnpaige/pdf_ocr) as i
 
 ---
 
+## Rule mode: the standard for site forms (since 2026-12-12)
+
+```bash
+uv run python segmenter.py --config config_rule.yaml                       # whole corpus, ~4 min, no model
+uv run python segmenter.py --config config_rule.yaml --trinomial <trinomial>   # one site
+```
+
+No model. It reads pdf_ocr's `ocr_docling.json` (needed: page-count stamps are found by their position on the
+page) beside each `text_docling.txt`, and writes the same run folder as the LLM modes (`rule__<trinomial>.segments.json`,
+`segments.csv`, `segmentation_map.md`, `inventory.csv`, `run_metadata.json`) plus `investigations.csv`, one row per
+package. site_coder reads it unchanged.
+
+**Package boundaries** (`lib/rule_segmenter.py`). The Division of Archaeology stamps each page of a submitted
+package "(k of N)" at top right. A "1 of N" opens a package; the count carries over unstamped pages, so a map or
+narrative page inside a counted package stays with it (the v1 failure: such pages split off as their own
+investigation). Where there is no stamp (about a third of documents), a package opens on a page with a form's
+first-page fields. OCR garbles the stamps ("(20f5)", "(126)", "2019" for 2 of 9); the patterns allow for that.
+
+| | first 30 gold | 20 held-out | 100 random, human review |
+|---|---|---|---|
+| rule | 28 | 20 | 99 correct, 1 unsure (right on inspection) |
+| v1: text mode, qwen2.5:14b | 17 | 12 | |
+
+Gemma-4-31B, Muse-Glimmer, Clef and pplx-decider tied the rule at best (scripts and scores in
+`segmenter_clef/experiments/oneshot_segmentation_2026-12-11`).
+
+**Page roles.** Each page gets a type (form, narrative, map, photo, table, other); `form_pages` and
+`narrative_pages` are those types, `nrhp_pages` the form and narrative pages that mention the National Register.
+Packages that are copies of an earlier one (first-page word overlap >= 0.75) are kept, with `duplicate_of` set.
+
+**Year, recorder, organization** (`lib/inv_metadata.py`). Every date on a package's pages is a candidate,
+classified by its field label: `record` ("Recorded by ... Date", "Date:"), `drawn`, `photo`, `prose` ("surveyed in
+1985"), `previous` ("originally recorded in 1976": an earlier investigation), `reference` (citations, report
+titles), or excluded (quad-map editions, datum, period ranges, phone numbers). Two years are kept per package:
+`form_date_year`, the form's own date (record fields on its form pages), and `fieldwork_year`, the year leading all
+the weighted evidence. A package with no dated evidence of its own takes a year another package mentions as an
+earlier investigation (`fieldwork_source: later_form`: inferred, not stated), or a copy's year (`duplicate`), or as
+a last resort a cited report's year (`report`, low confidence). The package's `year` is the form date where there is
+one (`year_basis: form_date`), else the fieldwork year (`year_basis: fieldwork`): a form can be completed a year or
+more after its fieldwork. Recorder and organization come
+from "Recorded by", "Form completed by", "Company/Organization", "Contractor/Organization" and "Affiliation" fields,
+organizations normalised by `ORG_ALIASES`; a package with a recorder but no organization takes the one that
+recorder's other packages consistently name (`organization_source: recorder_history`).
+
+Packages where this is ambiguous are listed in `needs_vote`, for segmenter_clef's
+`investigation_metadata_clef.py`, which has Clef choose among the same candidates and records its confidence.
+
+Corpus run of 2026-12-12 (5,248 PDFs, 6,630 packages): year 95% (high 5,098, medium 925, ambiguous 210, low 91,
+none 306), recorder 85%, organization 49%; 768 packages flagged for the vote. Clef agreed with 395 of 400 random
+high-confidence years (one rule error, since fixed). On the 17 hand-labelled packages the
+year matched 14; the other 3 have no single year in the labels.
+
+---
+
 ## What it does
 
 The segmenter runs four focused passes over each document, each handling one narrow question. Pass 1 identifies where each investigation begins and ends and which pages belong to it. If Pass 1 leaves any pages unclaimed — which happens most often with page 0 or multi-page gaps in long documents — a gap-fill step runs a second prompt over just those pages and assigns them to the nearest investigation. Passes 2 through 4 work within each investigation: finding the structured site record form page, the narrative prose pages, and the NRHP eligibility discussion pages respectively.
@@ -16,7 +70,7 @@ The page types that come out of segmentation — `form_pages`, `narrative_pages`
 
 ---
 
-## Two modes
+## LLM modes (text, vision): the earlier approach
 
 In vision mode, a vision model receives a single contact sheet image for Pass 1 — all PDF pages tiled in a grid with each thumbnail labeled with its page number in red. The vision model sees the full visual layout of the document at once and returns investigation boundaries by page number. Passes 2–4 then run on OCR text with a text model. Vision mode requires PyMuPDF and the original PDF file alongside `text_docling.txt`. If vision mode is selected but no PDF is found for a site, that site automatically falls back to text mode for Pass 1.
 

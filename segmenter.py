@@ -3,7 +3,11 @@
 site_form_segmenter — identify investigation boundaries and key page types in
 Louisiana archaeological site form PDFs.
 
-Two modes:
+Three modes:
+  rule   — the standard since 2026-12-12: no model. Package boundaries from page-count stamps and first-page cues
+            in pdf_ocr's ocr_docling.json, page roles from page types, and each package's year, recorder and
+            organization from labelled form fields (lib/rule_segmenter.py, lib/inv_metadata.py, lib/rule_mode.py).
+            Writes rule__<trinomial>.segments.json plus investigations.csv.
   text   — 4-pass approach using the text_model on OCR text for all passes
   vision — vision_model for pass 1 (investigation boundaries via rendered PDF images),
             then text_model for passes 2–4 (form page, narrative, NRHP)
@@ -37,6 +41,7 @@ Usage:
     python segmenter.py --trinomial 16WN385      # single site
     python segmenter.py --mode text              # override mode
     python segmenter.py --mode vision            # override mode
+    python segmenter.py --mode rule              # no model; needs ocr_docling.json beside text_docling.txt
     python segmenter.py --config config.yaml     # explicit config path
 """
 import argparse
@@ -188,7 +193,7 @@ def main():
     _make_output_encodable()
     parser = argparse.ArgumentParser()
     parser.add_argument("--config",    default="config.yaml")
-    parser.add_argument("--mode",      choices=["text", "vision"], default=None)
+    parser.add_argument("--mode",      choices=["rule", "text", "vision"], default=None)
     parser.add_argument("--trinomial", default=None)
     parser.add_argument("--trinomial-file", default=None,
                         help="restrict the run to the trinomials listed in this file, one per "
@@ -215,8 +220,8 @@ def main():
         sys.exit(1)
     page_trunc   = cfg.get("page_truncation_chars", 500)
     thumb_width  = cfg.get("pdf_thumb_width", 240)
-    base_url     = cfg["base_url"]
-    text_model   = cfg["text_model"]
+    base_url     = cfg.get("base_url")
+    text_model   = cfg.get("text_model")
     vision_model = cfg.get("vision_model", "llama3.2-vision:11b")
     temperature  = cfg.get("temperature", 0.05)
     timeout      = cfg.get("timeout_seconds", 1800)
@@ -262,8 +267,13 @@ def main():
 
     trinomials = sorted(groups.keys())
     print(f"Run dir : {run_dir}")
-    print(f"Sites   : {len(trinomials)}  {trinomials}")
+    print(f"Sites   : {len(trinomials)}  {trinomials if len(trinomials) <= 20 else ''}")
     print(f"Mode    : {mode}")
+    if mode == "rule":   # no model, prompts or token stats
+        import rule_mode
+        rule_mode.run(groups, trinomials, run_dir, _git_sha())
+        print(f"\nDone.  Run directory -> {run_dir}")
+        return
     if mode == "vision":
         print(f"Models  : pass1={vision_model}  passes2-4={text_model}")
     else:
